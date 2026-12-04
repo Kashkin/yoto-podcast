@@ -82,7 +82,7 @@ Fields:
 
 ## Authenticate
 
-You need a public client in Yoto's [developer dashboard](https://dashboard.yoto.dev/) with the `user:content:manage` and `offline_access` scopes, and `http://127.0.0.1:8787/callback` as an allowed callback URL. Put its client ID in `yoto.clientId` in the config. Then run once:
+You need a public client in Yoto's [developer dashboard](https://dashboard.yoto.dev/) with every public scope ticked (the list is `SCOPE` in `src/commands/auth.ts`), and `http://127.0.0.1:8787/callback` as an allowed callback URL. Put its client ID in `yoto.clientId` in the config. Then run once:
 
 ```bash
 npx tsx src/cli.ts auth

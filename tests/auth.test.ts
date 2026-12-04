@@ -22,7 +22,8 @@ describe('buildAuthUrl', () => {
     expect(url.origin + url.pathname).toBe('https://login.yotoplay.com/authorize');
     expect(Object.fromEntries(url.searchParams)).toEqual({
       audience: 'https://api.yotoplay.com',
-      scope: 'user:content:manage offline_access',
+      scope:
+        'user:content:manage user:content:view user:icons:manage family:library:manage family:library:view family:devices:control family:devices:manage family:devices:view family:view offline_access',
       response_type: 'code',
       client_id: 'client',
       code_challenge: 'the-challenge',

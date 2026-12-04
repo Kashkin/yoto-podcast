@@ -7,7 +7,9 @@ import { loadConfig, loadTokens, saveTokens } from '../config.js';
 
 const AUTH_DOMAIN = 'https://login.yotoplay.com';
 const AUDIENCE = 'https://api.yotoplay.com';
-const SCOPE = 'user:content:manage offline_access';
+// The API checks each scope by name, so the ones a manage scope includes are requested too
+const SCOPE =
+  'user:content:manage user:content:view user:icons:manage family:library:manage family:library:view family:devices:control family:devices:manage family:devices:view family:view offline_access';
 const CALLBACK_PORT = 8787;
 // Must match a callback URL registered for the app in Yoto's developer dashboard
 const REDIRECT_URI = `http://127.0.0.1:${CALLBACK_PORT}/callback`;

@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { AppConfig, PodcastConfig, FeedEpisode, YotoCard } from '../types.js';
 import { DEFAULT_ICON, type UploadedTrack } from '../services/yoto.js';
-import { addChapter, renumberChapters } from '../services/card-edit.js';
+import { addChapter, removeChapter, renumberChapters } from '../services/card-edit.js';
 import { parseFeed, normalizeTitle, shouldSkip } from '../services/feed.js';
 import {
   getHighestEpisodeNumber,
@@ -24,6 +24,24 @@ interface CheckResult {
 // More new episodes than this in one run usually means the feed was reset or
 // retitled, not that the show really released them all.
 const MAX_NEW_EPISODES = 5;
+// Yoto won't take a card with more chapters than this
+const MAX_CHAPTERS = 100;
+
+const episodeNumber = (title: string) => Number(title.match(/^(\d+) - /)?.[1] ?? NaN);
+
+// Removes the lowest-numbered chapters until the card fits, logging each one.
+function dropOldestOverLimit(card: YotoCard): YotoCard {
+  let next = card;
+  while (next.content.chapters.length > MAX_CHAPTERS) {
+    const numbers = next.content.chapters.map((c) => episodeNumber(c.title));
+    const lowest = Math.min(...numbers.filter(Number.isFinite));
+    if (!Number.isFinite(lowest)) throw new Error(`card is full (${MAX_CHAPTERS} chapters) and has no numbered chapter to drop`);
+    const n = numbers.indexOf(lowest) + 1;
+    console.log(`  Card full, removing oldest: ${next.content.chapters[n - 1].title}`);
+    next = removeChapter(next, n);
+  }
+  return next;
+}
 
 async function checkPodcast(
   podcast: PodcastConfig,
@@ -144,7 +162,7 @@ async function pushNewEpisodes(
   try {
     const card = await yoto.getCard(podcast.cardId);
     // The highest number anywhere on the card: some cards are kept oldest first
-    const onCard = card.content.chapters.flatMap((c) => c.title.match(/^(\d+) - /)?.[1] ?? []).map(Number);
+    const onCard = card.content.chapters.map((c) => episodeNumber(c.title)).filter(Number.isFinite);
     const pending = onCard.length
       ? getLocalEpisodes(podcast.directory)
           .filter((e) => e.number > Math.max(...onCard))
@@ -160,7 +178,7 @@ async function pushNewEpisodes(
       // Read again after the upload, which takes minutes, so the new chapter goes on the card as it is now
       const before = await yoto.getCard(podcast.cardId);
       // Podcast cards are always numbered 1..n, so a gap left by a chapter deleted in the app is closed here
-      await yoto.saveCard(renumberChapters(addChapter(before, { title, track, icon: DEFAULT_ICON }, 1)));
+      await yoto.saveCard(renumberChapters(dropOldestOverLimit(addChapter(before, { title, track, icon: DEFAULT_ICON }, 1))));
       console.log(`  Pushed to card: ${title}`);
       pushed.push(title);
     }

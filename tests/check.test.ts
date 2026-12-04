@@ -247,6 +247,31 @@ describe('runCheck: pushing to the card', () => {
     expect(notify).toHaveBeenCalledWith('Podcast: Test', 'Not pushed to Yoto: 503');
   });
 
+  // Episodes 100 down to 1, newest first, as Yoto's 100-chapter limit allows
+  const fullCard = () => Array.from({ length: 100 }, (_, i) => `${String(100 - i).padStart(3, '0')} - Episode ${100 - i}`);
+
+  it('drops the oldest chapter to make room when the card is full', async () => {
+    have('101 - Episode 101.mp3');
+    const yoto = fakeYoto(...fullCard());
+
+    expect((await run(yoto)).pushed).toEqual(['101 - Episode 101']);
+    expect(yoto.chapters()).toHaveLength(100);
+    expect(yoto.chapters()[0]).toBe('101 - Episode 101');
+    expect(yoto.chapters()).not.toContain('001 - Episode 1');
+    expect(yoto.chapters().at(-1)).toBe('002 - Episode 2');
+  });
+
+  it('drops the lowest-numbered chapter from a full card kept oldest first', async () => {
+    have('101 - Episode 101.mp3');
+    const yoto = fakeYoto(...fullCard().reverse());
+
+    await run(yoto);
+
+    expect(yoto.chapters()).toHaveLength(100);
+    expect(yoto.chapters()).not.toContain('001 - Episode 1');
+    expect(yoto.chapters()).toContain('101 - Episode 101');
+  });
+
   it('refuses to push more than 5 episodes at once', async () => {
     for (let n = 4; n <= 8; n++) have(`0${n} - Episode ${n}.mp3`);
     serve(episodes(8, 7, 6, 5, 4, 3, 2, 1));
