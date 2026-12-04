@@ -13,6 +13,7 @@ import { createYotoService } from './services/yoto.js';
 import { notify } from './services/notify.js';
 import * as myo from './commands/myo.js';
 import * as labelsCmd from './commands/labels.js';
+import { runWatch } from './commands/watch.js';
 
 const CONFIG_DIR = join(homedir(), '.config', 'yoto-podcast');
 const CONFIG_PATH = join(CONFIG_DIR, 'config.json');
@@ -247,5 +248,11 @@ labels
   .command('todo')
   .description('List cards not printed yet, newest first')
   .action(run(async () => labelsCmd.todo(labelPaths())));
+
+program
+  .command('watch')
+  .description("Live view of every Yoto player: what's playing, volume, battery and downloads")
+  .option('--once', 'Print one frame and exit', false)
+  .action(run((o) => runWatch(paths, { once: o.once })));
 
 program.parse();

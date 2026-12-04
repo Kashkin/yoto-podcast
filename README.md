@@ -203,6 +203,21 @@ npx tsx src/cli.ts labels sheet --format 2025 kipper
 - Writing the PDF marks its cards printed. Set `printed` back to `null` if a sheet doesn't get printed, or to any text (such as `"no label"`) to keep a card out of `todo`.
 - Needs Google Chrome (renders the PDF) and ImageMagick.
 
+## Watching the players
+
+```bash
+npx tsx src/cli.ts watch           # live view, redrawn every second
+npx tsx src/cli.ts watch --once    # one frame, then exit
+```
+
+Each player shows whether it's online, its battery, the card and chapter playing with a progress bar, the volume (in the player's own steps, such as 8/11), the sleep timer and the download speed while it's downloading. An offline player shows when it was last seen and its battery then.
+
+In the live view, ↑↓ picks a player and the other keys act on it: `-` and `+` step the volume down and up, space pauses or resumes, `s` stops the card and `q` quits. Volume stays within the player's own limit, which is lower at night. Keys do nothing while a player is offline or still connecting, and `--once` never changes anything.
+
+- Live state and the controls go over MQTT, which needs the `family:devices:control` scope.
+- Yoto doesn't report how far a download has got, only that one is running and how fast.
+- Card titles show for MYO cards. Other cards show their card ID.
+
 ## Scheduling (launchd)
 
 The repo doesn't ship a plist — you create one for your machine. A working example lives at `~/Library/LaunchAgents/com.yoto-podcast.check.plist` and runs daily at 14:00:
@@ -273,6 +288,7 @@ src/
     backfill.ts           # full-catalogue download + card replace
     myo.ts                # MYO card/chapter/icon commands
     labels.ts             # card label sheets + printed catalogue
+    watch.ts              # live player view: frame rendering + key loop
     fix-formats.ts        # patch each chapter's format label to its real codec
     prepare.ts            # album.json -> finished album in the library
   services/
@@ -288,6 +304,8 @@ src/
     download.ts           # filename math + atomic download via .tmp
     yoto.ts               # Yoto SDK wrapper (upload, transcode poll, card edit, cover/icon upload)
     notify.ts             # macOS notification via the bundled .app
+    players.ts            # player list + snapshot (REST), live reports (MQTT)
+    player-state.ts       # each player's state, updated from MQTT reports
 tests/                    # vitest unit tests + RSS fixtures
 YotoPodcast.app/          # AppleScript bundle for icon'd notifications
 ```

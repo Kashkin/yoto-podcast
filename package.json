@@ -20,7 +20,8 @@
   "dependencies": {
     "@yotoplay/yoto-sdk": "^1.2.4",
     "commander": "^14.0.0",
-    "fast-xml-parser": "^5.0.0"
+    "fast-xml-parser": "^5.0.0",
+    "mqtt": "^5.17.0"
   },
   "devDependencies": {
     "@types/node": "^25.0.0",
