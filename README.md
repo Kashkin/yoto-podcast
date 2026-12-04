@@ -82,13 +82,13 @@ Fields:
 
 ## Authenticate
 
-Yoto uses an OAuth device-code flow. Run once:
+You need a public client in Yoto's [developer dashboard](https://dashboard.yoto.dev/) with the `user:content:manage` and `offline_access` scopes, and `http://127.0.0.1:8787/callback` as an allowed callback URL. Put its client ID in `yoto.clientId` in the config. Then run once:
 
 ```bash
 npx tsx src/cli.ts auth
 ```
 
-Visit the URL it prints, enter the code, and approve. Tokens are saved to `~/.config/yoto-podcast/tokens.json`. The access token is refreshed automatically on each `check` run.
+It opens Yoto's sign-in page in your browser (or prints the URL) and waits on port 8787 for Yoto to send you back. Tokens are saved to `~/.config/yoto-podcast/tokens.json`. The access token is refreshed automatically on each `check` run.
 
 ## Commands
 
@@ -268,7 +268,7 @@ src/
   config.ts               # config, .env + token IO
   types.ts                # shared types
   commands/
-    auth.ts               # OAuth device flow + token refresh
+    auth.ts               # OAuth browser sign-in (PKCE) + token refresh
     check.ts              # poll feeds, download, push to Yoto
     backfill.ts           # full-catalogue download + card replace
     myo.ts                # MYO card/chapter/icon commands

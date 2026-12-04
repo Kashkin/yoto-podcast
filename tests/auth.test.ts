@@ -1,74 +1,107 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { requestDeviceCode, pollForToken, getValidTokens } from '../src/commands/auth.js';
-import { mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { createPkce, buildAuthUrl, waitForCode, exchangeCode, getValidTokens } from '../src/commands/auth.js';
+import { createHash } from 'node:crypto';
+import { mkdirSync, rmSync, writeFileSync, readFileSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 
-describe('requestDeviceCode', () => {
-  beforeEach(() => {
-    vi.restoreAllMocks();
+describe('createPkce', () => {
+  it('makes a challenge that is the base64url SHA-256 of the verifier', () => {
+    const { verifier, challenge } = createPkce();
+    expect(verifier).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(challenge).toBe(createHash('sha256').update(verifier).digest('base64url'));
   });
 
-  it('returns device code response from Yoto auth endpoint', async () => {
-    const mockResponse = {
-      device_code: 'test-device-code',
-      user_code: 'ABCD-EFGH',
-      verification_uri: 'https://login.yotoplay.com/activate',
-      verification_uri_complete: 'https://login.yotoplay.com/activate?user_code=ABCD-EFGH',
-      expires_in: 300,
-      interval: 5,
-    };
-
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response(JSON.stringify(mockResponse), { status: 200 })
-    );
-
-    const result = await requestDeviceCode('test-client-id');
-    expect(result.user_code).toBe('ABCD-EFGH');
-    expect(result.device_code).toBe('test-device-code');
+  it('makes a new verifier each time', () => {
+    expect(createPkce().verifier).not.toBe(createPkce().verifier);
   });
 });
 
-describe('pollForToken', () => {
+describe('buildAuthUrl', () => {
+  it('asks Yoto for a code with PKCE, our scopes and the loopback callback', () => {
+    const url = new URL(buildAuthUrl('client', 'the-challenge', 'the-state'));
+    expect(url.origin + url.pathname).toBe('https://login.yotoplay.com/authorize');
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      audience: 'https://api.yotoplay.com',
+      scope: 'user:content:manage offline_access',
+      response_type: 'code',
+      client_id: 'client',
+      code_challenge: 'the-challenge',
+      code_challenge_method: 'S256',
+      redirect_uri: 'http://127.0.0.1:8787/callback',
+      state: 'the-state',
+    });
+  });
+});
+
+describe('waitForCode', () => {
+  const port = 18787;
+  const callback = (query: string) => fetch(`http://127.0.0.1:${port}/callback?${query}`);
+
+  it('returns the code Yoto sends back', async () => {
+    const code = waitForCode('s1', port);
+    const res = await callback('code=abc&state=s1');
+    expect(res.status).toBe(200);
+    expect(await code).toBe('abc');
+  });
+
+  it('turns away a callback from an old link and keeps waiting for the right one', async () => {
+    const code = waitForCode('s1', port);
+    expect((await callback('code=old&state=other')).status).toBe(400);
+    await callback('code=abc&state=s1');
+    expect(await code).toBe('abc');
+  });
+
+  it('gives up and frees the port when nobody signs in', async () => {
+    await expect(waitForCode('s1', port, 50)).rejects.toThrow(/timed out/);
+    const code = waitForCode('s2', port);
+    await callback('code=abc&state=s2');
+    expect(await code).toBe('abc');
+  });
+
+  it('says another auth is running when the port is taken', async () => {
+    const first = waitForCode('s1', port);
+    await expect(waitForCode('s2', port)).rejects.toThrow(/Port 18787 is in use/);
+    await callback('code=abc&state=s1');
+    await first;
+  });
+
+  it('rejects when Yoto sends an error', async () => {
+    const code = waitForCode('s1', port);
+    const failed = expect(code).rejects.toThrow(/access_denied — User said no/);
+    await callback('error=access_denied&error_description=User%20said%20no&state=s1');
+    await failed;
+  });
+});
+
+describe('exchangeCode', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
   });
 
-  it('returns tokens on success', async () => {
-    const tokenResponse = {
-      access_token: 'test-access',
-      refresh_token: 'test-refresh',
-      expires_in: 86400,
-    };
-
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response(JSON.stringify(tokenResponse), { status: 200 })
+  it('swaps the code and verifier for tokens', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ access_token: 'a', refresh_token: 'r', expires_in: 3600 }), { status: 200 })
     );
+    const before = Date.now();
+    const tokens = await exchangeCode('the-code', 'the-verifier', 'client');
+    expect(tokens.accessToken).toBe('a');
+    expect(tokens.refreshToken).toBe('r');
+    expect(tokens.expiresAt).toBeGreaterThanOrEqual(before + 3600_000);
 
-    const result = await pollForToken('device-code', 'client-id', 1, 1);
-    expect(result.accessToken).toBe('test-access');
-    expect(result.refreshToken).toBe('test-refresh');
+    const [url, init] = fetchSpy.mock.calls[0];
+    expect(url).toBe('https://login.yotoplay.com/oauth/token');
+    expect(Object.fromEntries(new URLSearchParams(init!.body as string))).toEqual({
+      grant_type: 'authorization_code',
+      client_id: 'client',
+      code_verifier: 'the-verifier',
+      code: 'the-code',
+      redirect_uri: 'http://127.0.0.1:8787/callback',
+    });
   });
 
-  it('retries on authorization_pending', async () => {
-    const pending = new Response(
-      JSON.stringify({ error: 'authorization_pending' }),
-      { status: 403 }
-    );
-    const success = new Response(
-      JSON.stringify({
-        access_token: 'ok',
-        refresh_token: 'ok',
-        expires_in: 86400,
-      }),
-      { status: 200 }
-    );
-
-    vi.spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(pending)
-      .mockResolvedValueOnce(success);
-
-    const result = await pollForToken('device-code', 'client-id', 0.01, 5);
-    expect(result.accessToken).toBe('ok');
+  it('throws with the response body when the exchange fails', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('{"error":"invalid_grant"}', { status: 403 }));
+    await expect(exchangeCode('c', 'v', 'client')).rejects.toThrow(/Token exchange failed: 403 — {"error":"invalid_grant"}/);
   });
 });
 
@@ -117,6 +150,31 @@ describe('getValidTokens', () => {
     write(Date.now() + 30_000);
     await getValidTokens(configPath, tokensPath);
     expect(JSON.parse(readFileSync(tokensPath, 'utf8')).refreshToken).toBe('old-refresh');
+  });
+
+  it('refreshes once when two runs find an expiring token at the same time', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+      return new Response(JSON.stringify({ access_token: 'new-access', refresh_token: 'new-refresh', expires_in: 3600 }), { status: 200 });
+    });
+    write(Date.now() + 30_000);
+    const [a, b] = await Promise.all([getValidTokens(configPath, tokensPath), getValidTokens(configPath, tokensPath)]);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(a?.accessToken).toBe('new-access');
+    expect(b?.accessToken).toBe('new-access');
+  });
+
+  it('takes over a lock left behind by a run that crashed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ access_token: 'new-access', expires_in: 3600 }), { status: 200 })
+    );
+    mkdirSync(`${tokensPath}.lock`);
+    const old = new Date(Date.now() - 10 * 60_000);
+    utimesSync(`${tokensPath}.lock`, old, old);
+    write(Date.now() + 30_000);
+    expect((await getValidTokens(configPath, tokensPath))?.accessToken).toBe('new-access');
   });
 
   it('throws when the refresh fails', async () => {
