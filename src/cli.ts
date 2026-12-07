@@ -13,6 +13,7 @@ import { createYotoService } from './services/yoto.js';
 import { notify } from './services/notify.js';
 import * as myo from './commands/myo.js';
 import * as labelsCmd from './commands/labels.js';
+import * as iconset from './commands/iconset.js';
 import { runWatch } from './commands/watch.js';
 
 const CONFIG_DIR = join(homedir(), '.config', 'yoto-podcast');
@@ -225,6 +226,24 @@ icons
   .option('--out <file>', 'Where to write the page', join(tmpdir(), 'yoto-my-icons.html'))
   .option('--sheet <png>', 'Also write pictures of them (<png>-1.png, -2.png, ...) and an index of where each icon is')
   .action(run((o) => myo.listMyIcons(paths, o.out, o.sheet)));
+
+const iconsetCmd = program.command('iconset').description("Animated VS icons for a podcast's match-up episodes, from an Icons/ folder (see README)");
+
+iconsetCmd
+  .command('build <dir>')
+  .description('Make stills and VS GIFs from icons.json and the base sprites, then rewrite progress.md')
+  .option('--dry-run', 'Show what would be written without writing', false)
+  .action(run((dir, o) => iconset.buildIconSet(paths, dir, o.dryRun)));
+
+iconsetCmd
+  .command('status <dir>')
+  .description('Rewrite progress.md from the files and the card')
+  .action(run((dir) => iconset.writeStatus(paths, dir)));
+
+iconsetCmd
+  .command('crop <sheet> <row> <col> <out>')
+  .description('Cut one tile from an 8x8 PixelLab sheet into a 16x16 sprite (rows and columns count from 1)')
+  .action(run(async (sheet, row, col, out) => iconset.cropTile(sheet, num(row), num(col), out)));
 
 const labelPaths = () => ({ covers: join(yotoLibrary(), 'Cover images'), labels: join(yotoLibrary(), 'Labels') });
 const labels = program.command('labels').description('Print sheets of card labels and track which cards have one (Labels/catalogue.json)');

@@ -162,6 +162,44 @@ Every edit fetches the card, changes only what was asked, prints the change, the
 - When the album folder has an `album.json` (see [Albums](#albums)), `card create` takes chapter titles and `yotoIcon`s from it, skips `leaveOff` tracks, and uses the cover from `Cover images/`.
 - After creating a card, link it to a physical MYO card in the Yoto app.
 
+## Icon sets
+
+For a podcast whose episodes are match-ups ("03 - Muttaburrasaurus vs Iguanodon", "69 - Team Theropod v Team Ornithopod"), these commands give each episode an animated 16×16 icon. It flicks between the left competitor, a yellow VS, and the right competitor turned to face left. Everything lives in an `Icons/` folder inside the podcast's folder (the `directory` in config), and the card comes from that podcast's `cardId`.
+
+```
+Icons/
+  icons.json      what you decide: each competitor's sprite, colours and tier
+  progress.md     generated: what's done and what to make next
+  uploads.json    generated: which GIF has which yoto:#id
+  pixellab/       sheets as you made them
+  bases/          16×16 sprites, transparent, facing right
+  stills/         generated: one still per competitor
+  gifs/           generated: one GIF per episode
+```
+
+```json
+{
+  "sprites": { "sauropod": "bases/sauropod.png", "iguanodon": "bases/iguanodon.png" },
+  "competitors": {
+    "Iguanodon": { "sprite": "iguanodon", "tier": 2 },
+    "Patagotitan": { "sprite": "sauropod", "palette": ["#1f4fa8", "#4f8fef", "#cfe3ff"], "tier": 2 }
+  },
+  "teams": { "palette": ["#7a4a00", "#e0a800", "#fff2a8"], "sprites": { "Sauropod": "sauropod" } }
+}
+```
+
+Competitor names are written exactly as in the episode titles. Look-alike competitors can share a sprite and get their own `palette` (colours from dark to light): each pixel's brightness is mapped onto it, and near-black outline pixels stay as they are. Without a palette, a competitor keeps its sprite's colours. `tier` (1 = best known) orders the "Next up" list. Team episodes use the `teams` sprites, all in the team palette.
+
+```bash
+npx tsx src/cli.ts iconset crop sheet.png 2 4 "<podcast>/Icons/bases/sauropod.png"   # tile row 2, column 4 of an 8x8 sheet
+npx tsx src/cli.ts iconset build "<podcast>/Icons" [--dry-run]   # stills, GIFs, then progress.md
+npx tsx src/cli.ts iconset status "<podcast>/Icons"              # just rewrite progress.md
+```
+
+- `crop` takes 16 px tiles as they are and halves 32 px tiles by keeping every second pixel. Check a halved tile before using it.
+- `build` lists sprites that are missing or not 16×16, and warns about a sprite that's mostly dark, since dark pixels barely show on the player.
+- A GIF is made once both sides of an episode have a still. Running `build` again rewrites the same files byte for byte.
+
 ## Albums
 
 Library root: `YOTO_LIBRARY` from `.env`. A finished album is `<Stories|Songs|Non-fiction>/<Series> - <Title>/` holding `NN - Title.mp3` files with ID3v2.3 tags and embedded art, `track_guide.md` and `album.json`, plus its cover at `Cover images/<slug>.jpg`.
