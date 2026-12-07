@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { expandHome, loadConfig } from '../config.js';
 import { connect, type Paths } from './myo.js';
@@ -8,8 +8,9 @@ import { loadManifest, type IconSetManifest } from '../services/iconset-manifest
 import { darkShare, readSprite, recolour, writePng } from '../services/iconset-pixels.js';
 import { writeVersusGif } from '../services/iconset-gif.js';
 import { renderProgress } from '../services/iconset-progress.js';
-import { fileHash, loadUploads } from '../services/iconset-uploads.js';
-import type { createYotoService } from '../services/yoto.js';
+import { fileHash, loadUploads, recordUpload } from '../services/iconset-uploads.js';
+import { DEFAULT_ICON, type createYotoService } from '../services/yoto.js';
+import * as edit from '../services/card-edit.js';
 import type { YotoCard } from '../types.js';
 
 type YotoService = ReturnType<typeof createYotoService>;
@@ -127,6 +128,70 @@ export async function writeStatus(paths: Paths, iconDir: string, yoto?: IconSetY
   const { present } = checkSprites(iconDir, m);
   writeFileSync(join(iconDir, 'progress.md'), renderProgress({ episodes, manifest: m, spritesPresent: present, gifsPresent, onCard }, today()));
   console.log(`Wrote ${join(iconDir, 'progress.md')}`);
+}
+
+type GifFile = { episode: Episode; path: string; hash: string };
+type ApplyPlan = { set: { n: number; episode: Episode; hash: string; ref?: string }[]; skipped: string[] };
+
+// Which chapters get their episode's GIF. Only the default icon or an earlier GIF of ours is replaced.
+export function planApply(card: YotoCard, gifs: GifFile[], uploads: Record<string, string>): ApplyPlan {
+  const ours = new Set(Object.values(uploads));
+  const plan: ApplyPlan = { set: [], skipped: [] };
+  for (const g of gifs) {
+    const label = String(g.episode.number).padStart(2, '0');
+    const i = card.content.chapters.findIndex((ch) => Number(ch.title.match(/^(\d+) - /)?.[1]) === g.episode.number);
+    if (i === -1) {
+      plan.skipped.push(`${label} isn't on the card`);
+      continue;
+    }
+    const current = card.content.chapters[i].display?.icon16x16;
+    const ref = uploads[g.hash];
+    if (current !== undefined && current === ref) continue;
+    if (current !== DEFAULT_ICON && !(current !== undefined && ours.has(current))) {
+      plan.skipped.push(`${label} has a hand-picked icon, left alone`);
+      continue;
+    }
+    plan.set.push({ n: i + 1, episode: g.episode, hash: g.hash, ref });
+  }
+  return plan;
+}
+
+export async function applyIconSet(paths: Paths, iconDir: string, opts: { dryRun: boolean; episode?: number }, yoto?: IconSetYoto): Promise<void> {
+  const api = yoto ?? (await connect(paths));
+  const gifs: GifFile[] = listEpisodes(dirname(resolve(iconDir)))
+    .filter((e) => (e.kind === 'match' || e.kind === 'team') && (opts.episode === undefined || e.number === opts.episode))
+    .map((episode) => ({ episode, path: join(iconDir, 'gifs', gifName(episode)) }))
+    .filter((g) => existsSync(g.path))
+    .map((g) => ({ ...g, hash: fileHash(g.path) }));
+  const before = await api.getCard(cardIdFor(paths.configPath, iconDir));
+  const plan = planApply(before, gifs, loadUploads(iconDir));
+  for (const s of plan.skipped) console.log(`Skipped: ${s}`);
+
+  let after = before;
+  for (const s of plan.set) {
+    let ref = s.ref;
+    if (!ref) {
+      const file = join(iconDir, 'gifs', gifName(s.episode));
+      if (opts.dryRun) ref = `(upload ${gifName(s.episode)})`;
+      else {
+        ref = await api.uploadIcon(readFileSync(file), 'image/gif');
+        recordUpload(iconDir, s.hash, ref);
+      }
+    }
+    after = edit.setChapterIcon(after, s.n, ref);
+  }
+
+  const diff = edit.diffCards(before, after);
+  if (diff.length === 0) console.log('No change.');
+  else {
+    console.log(`${opts.dryRun ? 'Would change' : 'Changing'} "${before.title}" (${before.cardId}):`);
+    for (const line of diff) console.log(`  ${line}`);
+    if (!opts.dryRun) {
+      await api.saveIfUnchanged(before, after);
+      console.log('Saved.');
+    }
+  }
+  if (!opts.dryRun) await writeStatus(paths, iconDir, api);
 }
 
 // Cuts tile (row, col) from an 8×8 PixelLab sheet into a 16×16 sprite.

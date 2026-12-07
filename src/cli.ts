@@ -241,6 +241,13 @@ iconsetCmd
   .action(run((dir) => iconset.writeStatus(paths, dir)));
 
 iconsetCmd
+  .command('apply <dir>')
+  .description("Set each finished GIF as its episode's chapter icon; leaves hand-picked icons alone")
+  .option('--dry-run', 'Show the changes without uploading or saving', false)
+  .option('--episode <n>', 'Only this episode')
+  .action(run((dir, o) => iconset.applyIconSet(paths, dir, { dryRun: o.dryRun, episode: o.episode === undefined ? undefined : num(o.episode) })));
+
+iconsetCmd
   .command('crop <sheet> <row> <col> <out>')
   .description('Cut one tile from an 8x8 PixelLab sheet into a 16x16 sprite (rows and columns count from 1)')
   .action(run(async (sheet, row, col, out) => iconset.cropTile(sheet, num(row), num(col), out)));

@@ -194,11 +194,13 @@ Competitor names are written exactly as in the episode titles. Look-alike compet
 npx tsx src/cli.ts iconset crop sheet.png 2 4 "<podcast>/Icons/bases/sauropod.png"   # tile row 2, column 4 of an 8x8 sheet
 npx tsx src/cli.ts iconset build "<podcast>/Icons" [--dry-run]   # stills, GIFs, then progress.md
 npx tsx src/cli.ts iconset status "<podcast>/Icons"              # just rewrite progress.md
+npx tsx src/cli.ts iconset apply "<podcast>/Icons" --dry-run     # then without --dry-run; --episode <n> for one
 ```
 
 - `crop` takes 16 px tiles as they are and halves 32 px tiles by keeping every second pixel. Check a halved tile before using it.
 - `build` lists sprites that are missing or not 16×16, and warns about a sprite that's mostly dark, since dark pixels barely show on the player.
 - A GIF is made once both sides of an episode have a still. Running `build` again rewrites the same files byte for byte.
+- `apply` finds each GIF's chapter by its episode number and sets it on the chapter and its track, in one save. It only replaces the default icon or a GIF it set before, so a hand-picked icon is left alone and reported. A GIF is uploaded once: `uploads.json` remembers it by its contents, so a rebuilt but unchanged GIF isn't uploaded again.
 
 ## Albums
 
