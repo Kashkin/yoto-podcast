@@ -112,20 +112,20 @@ describe('loadUploads', () => {
 });
 
 describe('cropTile', () => {
-  // 256×256 sheet of 32 px tiles, painted in 2×2 blocks so halving it has one right answer
+  // 256×256 sheet of 32 px tiles where every pixel differs, so it shows which pixels halving keeps
   const sheet32 = () => {
     const px = Buffer.alloc(256 * 256 * 4);
-    for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) px.set([x >> 1, y >> 1, 77, 255], (y * 256 + x) * 4);
+    for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) px.set([x, y, 77, 255], (y * 256 + x) * 4);
     const path = join(ROOT, 'sheet32.png');
     execFileSync('magick', ['-size', '256x256', '-depth', '8', 'rgba:-', `PNG32:${path}`], { input: px });
     return path;
   };
 
-  it('crops a 32 px tile down to 16', () => {
+  it('halves a 32 px tile by keeping the odd pixels, as episode 3 was picked', () => {
     const out = join(ROOT, 'tile.png');
     cropTile(sheet32(), 1, 2, out);
     const expected = Buffer.alloc(16 * 16 * 4);
-    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) expected.set([16 + x, y, 77, 255], (y * 16 + x) * 4);
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) expected.set([32 + 2 * x + 1, 2 * y + 1, 77, 255], (y * 16 + x) * 4);
     expect(readSprite(out)).toEqual(expected);
   });
 

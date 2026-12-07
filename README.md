@@ -164,7 +164,7 @@ Every edit fetches the card, changes only what was asked, prints the change, the
 
 ## Icon sets
 
-For a podcast whose episodes are match-ups ("03 - Muttaburrasaurus vs Iguanodon", "69 - Team Theropod v Team Ornithopod"), these commands give each episode an animated 16×16 icon. It flicks between the left competitor, a yellow VS, and the right competitor turned to face left. Everything lives in an `Icons/` folder inside the podcast's folder (the `directory` in config), and the card comes from that podcast's `cardId`.
+For a podcast whose episodes are match-ups ("03 - Rex vs Raptor", "12 - Team Big v Team Small"), these commands give each episode an animated 16×16 icon. It flicks between the left competitor, a yellow VS, and the right competitor turned to face left. Everything lives in an `Icons/` folder inside the podcast's folder (the `directory` in config), and the card comes from that podcast's `cardId`.
 
 ```
 Icons/
@@ -179,19 +179,19 @@ Icons/
 
 ```json
 {
-  "sprites": { "sauropod": "bases/sauropod.png", "iguanodon": "bases/iguanodon.png" },
+  "sprites": { "longneck": "bases/longneck.png", "rex": "bases/rex.png" },
   "competitors": {
-    "Iguanodon": { "sprite": "iguanodon", "tier": 2 },
-    "Patagotitan": { "sprite": "sauropod", "palette": ["#1f4fa8", "#4f8fef", "#cfe3ff"], "tier": 2 }
+    "Rex": { "sprite": "rex", "tier": 1 },
+    "Longneck": { "sprite": "longneck", "palette": ["#1f4fa8", "#4f8fef", "#cfe3ff"], "tier": 2 }
   },
-  "teams": { "palette": ["#7a4a00", "#e0a800", "#fff2a8"], "sprites": { "Sauropod": "sauropod" } }
+  "teams": { "palette": ["#7a4a00", "#e0a800", "#fff2a8"], "sprites": { "Big": "longneck", "Small": "rex" } }
 }
 ```
 
 Competitor names are written exactly as in the episode titles. Look-alike competitors can share a sprite and get their own `palette` (colours from dark to light): each pixel's brightness is mapped onto it, and near-black outline pixels stay as they are. Without a palette, a competitor keeps its sprite's colours. `tier` (1 = best known) orders the "Next up" list. Team episodes use the `teams` sprites, all in the team palette.
 
 ```bash
-npx tsx src/cli.ts iconset crop sheet.png 2 4 "<podcast>/Icons/bases/sauropod.png"   # tile row 2, column 4 of an 8x8 sheet
+npx tsx src/cli.ts iconset crop sheet.png 2 4 "<podcast>/Icons/bases/longneck.png"   # tile row 2, column 4 of an 8x8 sheet
 npx tsx src/cli.ts iconset build "<podcast>/Icons" [--dry-run]   # stills, GIFs, then progress.md
 npx tsx src/cli.ts iconset status "<podcast>/Icons"              # just rewrite progress.md
 npx tsx src/cli.ts iconset apply "<podcast>/Icons" --dry-run     # then without --dry-run; --episode <n> for one

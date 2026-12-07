@@ -18,7 +18,7 @@ export function readSprite(path: string): Rgba {
 }
 
 export function writePng(path: string, px: Rgba): void {
-  execFileSync('magick', ['-size', `${SIZE}x${SIZE}`, '-depth', '8', 'rgba:-', `PNG32:${path}`], { input: px });
+  execFileSync('magick', ['-size', `${SIZE}x${SIZE}`, '-depth', '8', 'rgba:-', '-define', 'png:exclude-chunks=date,time', `PNG32:${path}`], { input: px });
 }
 
 export function flip(px: Rgba): Rgba {

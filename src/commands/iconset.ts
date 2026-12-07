@@ -194,12 +194,12 @@ export async function applyIconSet(paths: Paths, iconDir: string, opts: { dryRun
   if (!opts.dryRun) await writeStatus(paths, iconDir, api);
 }
 
-// Cuts tile (row, col) from an 8×8 PixelLab sheet into a 16×16 sprite.
+// Cuts tile (row, col) from an 8×8 PixelLab sheet into a 16×16 sprite. A 32 px tile keeps its odd pixels, as episode 3's did.
 export function cropTile(sheet: string, row: number, col: number, out: string): void {
   const width = Number(execFileSync('magick', ['identify', '-format', '%w', `${sheet}[0]`], { encoding: 'utf-8' }));
   const tile = width / 8;
   if (tile !== 16 && tile !== 32) throw new Error(`${sheet} has ${tile} px tiles; crop handles 16 or 32 px tiles in an 8×8 sheet`);
   const crop = ['-crop', `${tile}x${tile}+${(col - 1) * tile}+${(row - 1) * tile}`, '+repage'];
-  execFileSync('magick', [`${sheet}[0]`, ...crop, ...(tile === 32 ? ['-sample', '50%'] : []), `PNG32:${out}`]);
-  if (tile === 32) console.log('Halved a 32 px tile by keeping every second pixel: check it before using it.');
+  execFileSync('magick', [`${sheet}[0]`, ...crop, ...(tile === 32 ? ['-define', 'sample:offset=75', '-sample', '50%'] : []), `PNG32:${out}`]);
+  if (tile === 32) console.log('Halved a 32 px tile by keeping every second pixel (the odd ones): check it before using it.');
 }

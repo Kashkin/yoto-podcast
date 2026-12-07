@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, rmSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readSprite, writePng, flip, recolour, darkShare, type Rgba } from '../src/services/iconset-pixels.js';
 
@@ -81,6 +81,11 @@ describe('readSprite and writePng', () => {
   it('round-trips through PNG', () => {
     writePng(join(DIR, 'sample.png'), sample);
     expect(readSprite(join(DIR, 'sample.png'))).toEqual(sample);
+  });
+
+  it('writes no timestamps, so the same pixels give the same bytes', () => {
+    writePng(join(DIR, 'sample.png'), sample);
+    expect(readFileSync(join(DIR, 'sample.png')).includes('date:')).toBe(false);
   });
 
   it('names a wrong-size file', () => expect(() => readSprite(join(DIR, 'big.png'))).toThrow('32×32, not 16×16'));
