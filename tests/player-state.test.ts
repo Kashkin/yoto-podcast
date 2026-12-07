@@ -3,6 +3,7 @@ import {
   applyEvents,
   applyLegacyStatus,
   applyStatus,
+  endOfChapterSeconds,
   fromDevice,
   goOffline,
   nudgeVolume,
@@ -95,6 +96,14 @@ describe('applyEvents', () => {
     expect(p).toMatchObject({ cardId: 'abc12', chapterTitle: 'Lift off', playback: 'paused', position: 200 });
   });
 
+  it('takes the chapter and track keys, and forgets them with the card', () => {
+    const p = applyEvents(live(), { ...PLAYING, chapterKey: '03', trackKey: '01' }, T);
+    expect(p).toMatchObject({ chapterKey: '03', trackKey: '01' });
+    const changed = applyEvents({ ...p, chapters: [] }, { cardId: 'xyz' }, T);
+    expect(changed.chapterKey).toBeUndefined();
+    expect(changed.chapters).toBeUndefined();
+  });
+
   it('forgets the card title when the card changes', () => {
     const p = applyEvents({ ...applyEvents(live(), PLAYING, T), cardTitle: 'Mice on the Moon' }, { ...PLAYING, cardId: 'xyz' }, T);
     expect(p.cardTitle).toBeUndefined();
@@ -177,5 +186,24 @@ describe('playPause', () => {
   it('does nothing with no card or a stopped one', () => {
     expect(playPause(applyEvents(live(), EVENTS, T))).toBeUndefined();
     expect(playPause({ ...playing, playback: 'stopped' })).toBeUndefined();
+  });
+});
+
+describe('endOfChapterSeconds', () => {
+  // As Green Yoto sent it on 2026-12-07, when the Yoto app set "end of chapter" to 1032 s
+  const playing = applyEvents(live(), { ...PLAYING, position: 15, trackLength: 1047, chapterKey: '00', trackKey: '01' }, T);
+
+  it('is the rest of the track when the chapter has one track', () => {
+    expect(endOfChapterSeconds(playing, T)).toBe(1032);
+    expect(endOfChapterSeconds(playing, T + 10_000)).toBe(1022);
+  });
+
+  it("adds the chapter's later tracks when the card says what they are", () => {
+    const chapters = [{ key: '00', title: 'One', tracks: [{ key: '01', duration: 1047 }, { key: '02', duration: 300 }] }];
+    expect(endOfChapterSeconds({ ...playing, chapters }, T)).toBe(1332);
+  });
+
+  it('is unknown until the player has said where it is', () => {
+    expect(endOfChapterSeconds(live(), T)).toBeUndefined();
   });
 });

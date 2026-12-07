@@ -2,6 +2,15 @@
 
 export type Playback = 'playing' | 'paused' | 'stopped';
 
+/** A chapter as the card lists it; only MYO cards give us these. */
+export interface ChapterInfo {
+  key: string;
+  title: string;
+  /** Seconds. */
+  duration?: number;
+  tracks: { key: string; duration?: number }[];
+}
+
 export interface PlayerState {
   id: string;
   name: string;
@@ -21,6 +30,9 @@ export interface PlayerState {
   volumePercent?: number;
   cardId?: string;
   cardTitle?: string;
+  chapters?: ChapterInfo[];
+  chapterKey?: string;
+  trackKey?: string;
   chapterTitle?: string;
   trackTitle?: string;
   /** Seconds into the track when positionAt (epoch ms) was received. */
@@ -91,15 +103,18 @@ export function applyEvents(state: PlayerState, e: Record<string, unknown>, now:
   let next: PlayerState = { ...state, link: 'live', lastSeen: now };
 
   if (e.cardId === 'none') {
-    next = { ...next, cardId: undefined, cardTitle: undefined, chapterTitle: undefined, trackTitle: undefined,
-      position: undefined, positionAt: undefined, trackLength: undefined };
+    next = { ...next, cardId: undefined, cardTitle: undefined, chapters: undefined, chapterKey: undefined, trackKey: undefined,
+      chapterTitle: undefined, trackTitle: undefined, position: undefined, positionAt: undefined, trackLength: undefined };
   } else if (typeof e.cardId === 'string' && e.cardId !== state.cardId) {
-    next = { ...next, cardId: e.cardId, cardTitle: undefined, chapterTitle: undefined, trackTitle: undefined };
+    next = { ...next, cardId: e.cardId, cardTitle: undefined, chapters: undefined, chapterKey: undefined, trackKey: undefined,
+      chapterTitle: undefined, trackTitle: undefined };
   }
 
   next = {
     ...next,
     ...defined({
+      chapterKey: e.chapterKey as string | undefined,
+      trackKey: e.trackKey as string | undefined,
       chapterTitle: e.chapterTitle as string | undefined,
       trackTitle: e.trackTitle as string | undefined,
       trackLength: e.trackLength as number | undefined,
@@ -162,4 +177,18 @@ export function playPause(state: PlayerState): 'pause' | 'resume' | undefined {
   if (state.playback === 'playing') return 'pause';
   if (state.playback === 'paused') return 'resume';
   return undefined;
+}
+
+/**
+ * Seconds until the current chapter ends: the rest of this track, plus the chapter's later tracks
+ * when the card's chapter list is known. The Yoto app sets "end of chapter" the same way.
+ */
+export function endOfChapterSeconds(state: PlayerState, now: number): number | undefined {
+  const at = positionNow(state, now);
+  if (at === undefined || state.trackLength === undefined) return undefined;
+  let left = Math.max(0, state.trackLength - at);
+  const tracks = state.chapters?.find((c) => c.key === state.chapterKey)?.tracks ?? [];
+  const i = tracks.findIndex((t) => t.key === state.trackKey);
+  if (i !== -1) for (const t of tracks.slice(i + 1)) left += t.duration ?? 0;
+  return left;
 }

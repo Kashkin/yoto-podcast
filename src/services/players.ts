@@ -35,12 +35,16 @@ export interface PlayerLink {
   /** 0–100. Each command returns false, and sends nothing, while the connection is down. */
   setVolume(percent: number): boolean;
   card(command: 'pause' | 'resume' | 'stop'): boolean;
+  /** 0 turns the sleep timer off. */
+  setSleepTimer(seconds: number): boolean;
+  /** Plays the card from the start of this chapter and track. */
+  playChapter(cardId: string, chapterKey: string, trackKey: string): boolean;
   close(): void;
 }
 
 /**
  * Listens to one player and asks it for status and events reports now and every minute.
- * Only setVolume and card change what the player is doing.
+ * Only the commands on PlayerLink change what the player is doing.
  */
 export function connectPlayer(deviceId: string, token: () => string, on: PlayerHandlers): PlayerLink {
   const topic = (t: string) => `device/${deviceId}/${t}`;
@@ -97,6 +101,9 @@ export function connectPlayer(deviceId: string, token: () => string, on: PlayerH
   return {
     setVolume: (percent) => command('volume/set', JSON.stringify({ volume: percent })),
     card: (c) => command(`card/${c}`, ''),
+    setSleepTimer: (seconds) => command('sleep-timer/set', JSON.stringify({ seconds: Math.round(seconds) })),
+    playChapter: (cardId, chapterKey, trackKey) =>
+      command('card/start', JSON.stringify({ uri: `https://yoto.io/${cardId}`, chapterKey, trackKey, secondsIn: 0 })),
     close() {
       clearInterval(timer);
       client.end(true);

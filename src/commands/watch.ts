@@ -7,11 +7,13 @@ import {
   applyEvents,
   applyLegacyStatus,
   applyStatus,
+  endOfChapterSeconds,
   fromDevice,
   goOffline,
   nudgeVolume,
   playPause,
   positionNow,
+  type ChapterInfo,
   type PlayerState,
 } from '../services/player-state.js';
 import type { Paths } from './myo.js';
@@ -84,9 +86,15 @@ function stamp(at: number, now: number): string {
 }
 
 const NAME_WIDTH = 13;
-const KEYS = '↑↓ player  -+ volume  space pause  s stop  q quit';
+export const KEYS = {
+  list: '↑↓ player  ↵ chapters  -+ vol  space pause  s stop  t sleep  q quit',
+  zoom: '↑↓ chapter  ↵ play  esc back  -+ vol  space pause  s stop  t sleep',
+  sleep: 'sleep: e end of chapter  1–6 tens of minutes  0 off  esc cancel',
+};
 /** Narrowest frame that fits the keys in the bottom border. */
-export const MIN_WIDTH = len(KEYS) + 6;
+export const MIN_WIDTH = Math.max(...Object.values(KEYS).map(len)) + 6;
+/** Fewest chapter rows the zoom view shows, however short the terminal. */
+const MIN_CHAPTER_ROWS = 5;
 const PLAYBACK_ICON = { playing: '▶', paused: '‖', stopped: '■' } as const;
 
 function playerRows(p: PlayerState, selected: boolean, now: number, inner: number): Row[] {
@@ -142,15 +150,84 @@ function playerRows(p: PlayerState, selected: boolean, now: number, inner: numbe
   return rows;
 }
 
-export function renderFrame(players: PlayerState[], opts: { now: number; width: number; selected: number }): Row[] {
+const chapterLength = (c: ChapterInfo) => c.duration ?? c.tracks.reduce((n, t) => n + (t.duration ?? 0), 0);
+
+/** The chapter the zoom view's cursor is on: where it was moved to, else the one playing. */
+export function chapterCursor(p: PlayerState, cursor: number | undefined): number {
+  const count = p.chapters?.length ?? 0;
+  const at = cursor ?? Math.max(0, p.chapters?.findIndex((c) => c.key === p.chapterKey) ?? 0);
+  return Math.max(0, Math.min(count - 1, at));
+}
+
+// The card's chapters, cut to `room` rows around the cursor
+function chapterRows(p: PlayerState, inner: number, room: number, cursor: number | undefined): Row[] {
+  if (!p.chapters) return [[span('  loading chapters…', 'dim')]];
+  if (p.chapters.length === 0) return [[span('  no chapter list for this card', 'dim')]];
+  const all = p.chapters;
+  const current = all.findIndex((c) => c.key === p.chapterKey);
+  const at = chapterCursor(p, cursor);
+  const numWidth = String(all.length).length;
+  let start = 0;
+  let end = all.length;
+  if (all.length > room) {
+    start = Math.max(0, Math.min(at - Math.floor(room / 2), all.length - room));
+    end = start + room;
+  }
+  const rows = all.slice(start, end).map((c, j): Row => {
+    const here = start + j === current;
+    const chosen = start + j === at;
+    const length = chapterLength(c);
+    const time = length ? `  ${clock(length)}` : '';
+    const num = `${String(start + j + 1).padStart(numWidth)}  `;
+    const titleRoom = Math.max(1, inner - 4 - len(num) - len(time));
+    const title = len(c.title) > titleRoom ? `${[...c.title].slice(0, titleRoom - 1).join('')}…` : c.title.padEnd(titleRoom);
+    return [
+      span(chosen ? '▸ ' : '  ', 'cyan'),
+      span(here ? '▶ ' : '  ', 'green'),
+      span(num, chosen || here ? undefined : 'dim'),
+      span(title, chosen ? 'bold' : undefined),
+      span(time, 'dim'),
+    ];
+  });
+  if (start > 0) rows[0] = [span(`  … ${start + 1} earlier`, 'dim')];
+  if (end < all.length) rows[rows.length - 1] = [span(`  … ${all.length - end + 1} more`, 'dim')];
+  return rows;
+}
+
+export interface FrameOptions {
+  now: number;
+  width: number;
+  selected: number;
+  /** Show only the selected player, with its card's chapters. */
+  zoom?: boolean;
+  /** The chapter picked in the zoom view; defaults to the one playing. */
+  cursor?: number;
+  /** Terminal rows, so the zoom view's chapter list fits. */
+  height?: number;
+  /** Replaces the keys in the bottom border, for a prompt. */
+  footer?: string;
+}
+
+export function renderFrame(players: PlayerState[], opts: FrameOptions): Row[] {
   const { now, width, selected } = opts;
   const rows: Row[] = [boxRule('┌', '┐', width, 'yoto watch', timeOfDay(now))];
+  const zoomed = opts.zoom ? players[selected] : undefined;
   if (players.length === 0) rows.push(boxLine([span('No players on this account.', 'dim')], width));
-  players.forEach((p, i) => {
-    if (i > 0) rows.push(boxRule('├', '┤', width));
-    for (const r of playerRows(p, i === selected, now, width - 4)) rows.push(boxLine(r, width));
-  });
-  rows.push(boxRule('└', '┘', width, KEYS));
+  else if (zoomed) {
+    for (const r of playerRows(zoomed, false, now, width - 4)) rows.push(boxLine(r, width));
+    if (zoomed.cardId && zoomed.link === 'live') {
+      rows.push(boxRule('├', '┤', width, 'chapters'));
+      // One row for the bottom border and one spare, so the newline after the frame doesn't scroll it
+      const room = Math.max(MIN_CHAPTER_ROWS, (opts.height ?? Infinity) - rows.length - 2);
+      for (const r of chapterRows(zoomed, width - 4, room, opts.cursor)) rows.push(boxLine(r, width));
+    }
+  } else {
+    players.forEach((p, i) => {
+      if (i > 0) rows.push(boxRule('├', '┤', width));
+      for (const r of playerRows(p, i === selected, now, width - 4)) rows.push(boxLine(r, width));
+    });
+  }
+  rows.push(boxRule('└', '┘', width, opts.footer ?? (zoomed ? KEYS.zoom : KEYS.list)));
   return rows;
 }
 
@@ -160,6 +237,8 @@ const RESCAN_MS = 60_000;
 /** How long --once waits for every online player to report. */
 const ONCE_WAIT_MS = 6000;
 const ESC = '\u001b';
+/** How long a second s has to arrive to stop the card. */
+const STOP_CONFIRM_MS = 3000;
 const ALT_ON = `${ESC}[?1049h${ESC}[?25l`;
 const ALT_OFF = `${ESC}[?25h${ESC}[?1049l`;
 
@@ -173,32 +252,41 @@ export async function runWatch({ configPath, tokensPath }: Paths, opts: { once?:
 
   const players = new Map<string, PlayerState>();
   const links = new Map<string, PlayerLink>();
-  const titles = new Map<string, string | null>(); // null: looked up and not found
+  // null: looked up and not found
+  const cards = new Map<string, { title?: string; chapters: ChapterInfo[] } | null | 'pending'>();
 
   const update = (id: string, fn: (p: PlayerState) => PlayerState) => {
     const p = players.get(id);
     if (!p) return;
     const next = fn(p);
     players.set(id, next);
-    if (next.cardId && !next.cardTitle) lookUpTitle(next.cardId);
+    if (next.cardId && next.chapters === undefined) lookUpCard(next.cardId);
   };
 
-  const lookUpTitle = (cardId: string) => {
-    const known = titles.get(cardId);
-    if (known) {
-      for (const [id, p] of players) if (p.cardId === cardId) players.set(id, { ...p, cardTitle: known });
+  // Only MYO cards resolve; others keep showing their card ID and no chapter list
+  const lookUpCard = (cardId: string) => {
+    const known = cards.get(cardId);
+    if (known === 'pending') return;
+    if (known !== undefined) {
+      for (const [id, p] of players) {
+        if (p.cardId === cardId) players.set(id, { ...p, cardTitle: known?.title, chapters: known?.chapters ?? [] });
+      }
       return;
     }
-    if (known === null || titles.has(cardId)) return;
-    titles.set(cardId, null);
-    // Only MYO cards resolve; others keep showing their card ID
+    cards.set(cardId, 'pending');
     createYotoService(token)
       .getCard(cardId)
       .then((card) => {
-        if (card.title) titles.set(cardId, card.title);
-        lookUpTitle(cardId);
+        const chapters = (card.content?.chapters ?? []).map((c) => ({
+          key: c.key,
+          title: c.title,
+          duration: c.duration,
+          tracks: c.tracks.map((t) => ({ key: t.key, duration: t.duration })),
+        }));
+        cards.set(cardId, { title: card.title || undefined, chapters });
       })
-      .catch(() => {});
+      .catch(() => cards.set(cardId, null))
+      .finally(() => lookUpCard(cardId));
   };
 
   const connect = (id: string) => {
@@ -232,16 +320,28 @@ export async function runWatch({ configPath, tokensPath }: Paths, opts: { once?:
   };
 
   await scan();
-  const width = () => Math.max(MIN_WIDTH, Math.min((process.stdout.columns ?? 80) - 2, 72));
+  const width = () => Math.max(MIN_WIDTH, Math.min((process.stdout.columns ?? 80) - 2, 78));
   let selected = 0;
+  let zoom = false;
+  let cursor: number | undefined;
+  // A key that waits for a second one: the sleep timer's choice, or s again to stop
+  let prompt: { kind: 'sleep' } | { kind: 'stop'; id: string; until: number } | undefined;
+  const footer = () => {
+    if (prompt?.kind === 'stop' && Date.now() > prompt.until) prompt = undefined;
+    if (prompt?.kind === 'sleep') return KEYS.sleep;
+    if (prompt?.kind === 'stop') return `s again to stop ${players.get(prompt.id)?.name ?? ''}`;
+    return undefined;
+  };
   const frame = () =>
-    renderFrame([...players.values()], { now: Date.now(), width: width(), selected }).map(paintRow).join('\n');
+    renderFrame([...players.values()], {
+      now: Date.now(), width: width(), selected, zoom, cursor, height: process.stdout.rows, footer: footer(),
+    }).map(paintRow).join('\n');
 
   if (opts.once || !process.stdout.isTTY) {
     const started = Date.now();
     const settled = () =>
       [...players.values()].every(
-        (p) => p.link === 'offline' || (p.playback !== undefined && (!p.cardId || p.cardTitle || titles.get(p.cardId) === null)),
+        (p) => p.link === 'offline' || (p.playback !== undefined && (!p.cardId || p.chapters !== undefined)),
       );
     while (!settled() && Date.now() - started < ONCE_WAIT_MS) await new Promise((r) => setTimeout(r, 200));
     console.log(frame());
@@ -264,10 +364,23 @@ export async function runWatch({ configPath, tokensPath }: Paths, opts: { once?:
   process.stdin.resume();
   process.stdin.setEncoding('utf8');
   // Commands go only to the selected player, and only while it's reporting
-  const control = (k: string) => {
+  const control = (k: string, waiting: typeof prompt) => {
     const p = [...players.values()][selected];
     const link = p && p.link === 'live' ? links.get(p.id) : undefined;
     if (!link) return;
+    if (waiting?.kind === 'sleep') {
+      const seconds = k === 'e' ? endOfChapterSeconds(p, Date.now()) : /^[0-6]$/.test(k) ? Number(k) * 600 : undefined;
+      // At the very end of a chapter there's nothing left to time, and 0 would turn the timer off
+      if (seconds === undefined || (k === 'e' && seconds < 1)) return;
+      if (link.setSleepTimer(seconds)) update(p.id, (q) => ({ ...q, sleepSeconds: seconds || undefined }));
+      return;
+    }
+    if (k === 's' && waiting?.kind === 'stop' && waiting.id === p.id && Date.now() <= waiting.until) {
+      link.card('stop');
+      return;
+    }
+    if (k === 's' && p.cardId) prompt = { kind: 'stop', id: p.id, until: Date.now() + STOP_CONFIRM_MS };
+    if (k === 't') prompt = { kind: 'sleep' };
     if (k === '+' || k === '=' || k === '-' || k === '_') {
       const next = nudgeVolume(p, k === '+' || k === '=' ? 1 : -1);
       // Shown straight away so quick presses keep counting from here; the next report corrects it
@@ -277,14 +390,35 @@ export async function runWatch({ configPath, tokensPath }: Paths, opts: { once?:
       const c = playPause(p);
       if (c) link.card(c);
     }
-    if (k === 's' && p.cardId) link.card('stop');
   };
 
   process.stdin.on('data', (k: string) => {
     if (k === 'q' || k === '\u0003') quit(0);
-    if (k === `${ESC}[A`) selected = Math.max(0, selected - 1);
-    if (k === `${ESC}[B`) selected = Math.min(players.size - 1, selected + 1);
-    control(k);
+    // Any key answers or cancels a prompt
+    const waiting = prompt;
+    prompt = undefined;
+    if (!waiting && zoom) {
+      // ↑↓ pick a chapter, Enter plays it, Esc goes back to the players
+      const p = [...players.values()][selected];
+      const count = p?.chapters?.length ?? 0;
+      if (p && count && (k === `${ESC}[A` || k === `${ESC}[B`)) {
+        cursor = Math.max(0, Math.min(count - 1, chapterCursor(p, cursor) + (k === `${ESC}[A` ? -1 : 1)));
+      }
+      if (p && count && k === '\r') {
+        const c = p.chapters![chapterCursor(p, cursor)];
+        const link = p.link === 'live' ? links.get(p.id) : undefined;
+        if (p.cardId && c.tracks[0]) link?.playChapter(p.cardId, c.key, c.tracks[0].key);
+      }
+      if (k === ESC) zoom = false;
+    } else if (!waiting) {
+      if (k === `${ESC}[A`) selected = Math.max(0, selected - 1);
+      if (k === `${ESC}[B`) selected = Math.min(players.size - 1, selected + 1);
+      if (k === '\r') {
+        zoom = true;
+        cursor = undefined;
+      }
+    }
+    control(k, waiting);
     draw();
   });
 

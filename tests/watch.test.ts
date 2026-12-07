@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { bar, clock, MIN_WIDTH, plainRow, renderFrame, speed } from '../src/commands/watch.js';
+import { bar, chapterCursor, clock, KEYS, MIN_WIDTH, plainRow, renderFrame, speed } from '../src/commands/watch.js';
 import type { PlayerState } from '../src/services/player-state.js';
 
 const NOW = Date.parse('2026-12-04T06:00:00Z');
@@ -15,12 +15,12 @@ const green: PlayerState = {
   lastSeen: Date.parse('2026-12-03T07:55:31Z'), battery: 100,
 };
 
-const frame = (players: PlayerState[], width = 64, selected = 0) =>
+const frame = (players: PlayerState[], width = MIN_WIDTH, selected = 0) =>
   renderFrame(players, { now: NOW, width, selected }).map(plainRow);
 
 describe('renderFrame', () => {
   it('draws every row to the same width', () => {
-    for (const row of frame([blue, green])) expect([...row].length).toBe(64);
+    for (const row of frame([blue, green])) expect([...row].length).toBe(MIN_WIDTH);
   });
 
   it('shows what a live player is doing', () => {
@@ -100,11 +100,21 @@ describe('renderFrame', () => {
   it('fits the keys in the bottom border at the narrowest width', () => {
     const rows = frame([blue, green], MIN_WIDTH);
     for (const row of rows) expect([...row].length).toBe(MIN_WIDTH);
-    expect(rows.at(-1)).toContain('-+ volume  space pause  s stop  q quit');
+    expect(rows.at(-1)).toContain(KEYS.list);
+    for (const footer of Object.values(KEYS)) {
+      const rows = renderFrame([blue], { now: NOW, width: MIN_WIDTH, selected: 0, footer }).map(plainRow);
+      expect([...rows.at(-1)!].length).toBe(MIN_WIDTH);
+    }
+  });
+
+  it('shows a prompt in place of the keys', () => {
+    const rows = renderFrame([blue], { now: NOW, width: MIN_WIDTH, selected: 0, footer: 's again to stop Blue Yoto' }).map(plainRow);
+    expect(rows.at(-1)).toContain('s again to stop Blue Yoto');
+    expect(rows.at(-1)).not.toContain('q quit');
   });
 
   it('marks the selected player', () => {
-    const text = frame([blue, green], 64, 1).join('\n');
+    const text = frame([blue, green], MIN_WIDTH, 1).join('\n');
     expect(text).toContain('▸ Green Yoto');
     expect(text).toContain('  Blue Yoto');
   });
@@ -124,5 +134,64 @@ describe('helpers', () => {
   it('draws a bar of the right width', () => {
     expect(bar(0.5, 10)).toBe('▓▓▓▓▓░░░░░');
     expect(bar(2, 4)).toBe('▓▓▓▓');
+  });
+});
+
+describe('zoom view', () => {
+  const chapters = Array.from({ length: 40 }, (_, i) => ({
+    key: String(i).padStart(2, '0'), title: `Chapter ${i + 1}`, duration: 237, tracks: [{ key: '01', duration: 237 }],
+  }));
+  const zoomed = { ...blue, chapters, chapterKey: '03' };
+  const zoom = (players: PlayerState[], opts: { selected?: number; height?: number; cursor?: number } = {}) =>
+    renderFrame(players, {
+      now: NOW, width: MIN_WIDTH, selected: opts.selected ?? 0, zoom: true, height: opts.height, cursor: opts.cursor,
+    }).map(plainRow);
+
+  it('shows only the selected player, with every chapter and the one playing marked', () => {
+    const text = zoom([zoomed, green]).join('\n');
+    expect(text).not.toContain('Green Yoto');
+    expect(text).toContain('─ chapters ─');
+    expect(text).toMatch(/▸ ▶ +4 {2}Chapter 4 +3:57/);
+    expect(text).toContain('Chapter 40');
+    expect(text).toContain(KEYS.zoom);
+  });
+
+  it('fits the list to the terminal, around the chapter playing', () => {
+    const rows = zoom([{ ...zoomed, chapterKey: '20' }], { height: 20 });
+    expect(rows.length).toBe(19);
+    const text = rows.join('\n');
+    expect(text).toContain('Chapter 21');
+    expect(text).toMatch(/… \d+ earlier/);
+    expect(text).toMatch(/… \d+ more/);
+    for (const row of rows) expect([...row].length).toBe(MIN_WIDTH);
+  });
+
+  it('moves the cursor without moving the chapter playing, and keeps it in view', () => {
+    const rows = zoom([zoomed], { cursor: 30, height: 20 });
+    expect(rows.some((r) => /▸ {3}31 {2}Chapter 31/.test(r))).toBe(true);
+    expect(rows.join('\n')).not.toContain('Chapter 4 ');
+  });
+
+  it('says so when a card has no chapter list, or it is still loading', () => {
+    expect(zoom([{ ...blue, chapters: [] }]).join('\n')).toContain('no chapter list for this card');
+    expect(zoom([blue]).join('\n')).toContain('loading chapters…');
+  });
+
+  it('leaves the chapters out when nothing is playing', () => {
+    expect(zoom([{ ...blue, cardId: undefined }]).join('\n')).not.toContain('chapters');
+  });
+});
+
+describe('chapterCursor', () => {
+  const chapters = ['00', '01', '02'].map((key) => ({ key, title: key, tracks: [{ key: '01' }] }));
+
+  it('starts on the chapter playing, or the first', () => {
+    expect(chapterCursor({ ...blue, chapters, chapterKey: '02' }, undefined)).toBe(2);
+    expect(chapterCursor({ ...blue, chapters, chapterKey: 'gone' }, undefined)).toBe(0);
+  });
+
+  it('stays on the chapter list', () => {
+    expect(chapterCursor({ ...blue, chapters }, 9)).toBe(2);
+    expect(chapterCursor({ ...blue, chapters }, -1)).toBe(0);
   });
 });

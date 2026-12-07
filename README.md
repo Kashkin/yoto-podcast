@@ -212,7 +212,16 @@ npx tsx src/cli.ts watch --once    # one frame, then exit
 
 Each player shows whether it's online, its battery, the card and chapter playing with a progress bar, the volume (in the player's own steps, such as 8/11), the sleep timer and the download speed while it's downloading. An offline player shows when it was last seen and its battery then.
 
-In the live view, ↑↓ picks a player and the other keys act on it: `-` and `+` step the volume down and up, space pauses or resumes, `s` stops the card and `q` quits. Volume stays within the player's own limit, which is lower at night. Keys do nothing while a player is offline or still connecting, and `--once` never changes anything.
+In the live view, ↑↓ picks a player and the other keys act on it:
+
+- `-` and `+` step the volume down and up, within the player's own limit, which is lower at night.
+- Space pauses or resumes.
+- `s` twice within 3 seconds stops the card.
+- `t` sets the sleep timer: then `e` for the end of the chapter, `1`–`6` for 10–60 minutes or `0` to turn it off.
+- Enter opens the card's chapter list, with the one playing marked (MYO cards only). There ↑↓ pick a chapter, Enter plays it from the start and Esc goes back to the players.
+- `q` quits.
+
+Keys do nothing while a player is offline or still connecting, and `--once` never changes anything. "End of the chapter" sends the seconds left in it, which is what the Yoto app does too.
 
 - Live state and the controls go over MQTT, which needs the `family:devices:control` scope.
 - Yoto doesn't report how far a download has got, only that one is running and how fast.
