@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Palette } from './iconset-pixels.js';
 
-// Hex colours from dark to light.
-export type Palette = string[];
+export type { Palette };
 export type Competitor = { sprite: string; palette?: Palette; tier?: 1 | 2 | 3 };
 // Sprite paths are relative to the icon folder.
 export type IconSetManifest = {
@@ -11,11 +11,13 @@ export type IconSetManifest = {
   teams?: { palette: Palette; sprites: Record<string, string> };
 };
 
-const COLOUR = /^#[0-9a-f]{6}$/i;
-
 function checkPalette(palette: unknown, who: string): void {
-  if (!Array.isArray(palette) || palette.length < 2) throw new Error(`${who}: a palette needs at least 2 colours`);
-  for (const c of palette) if (typeof c !== 'string' || !COLOUR.test(c)) throw new Error(`${who}: "${c}" isn't a colour like #1f4fa8`);
+  const p = palette as Palette;
+  if (!p || typeof p !== 'object' || Array.isArray(p) || typeof p.hue !== 'number') {
+    throw new Error(`${who}: palette is now { "hue": 0–360, "sat": 0–1 }, for example { "hue": 175, "sat": 0.45 }`);
+  }
+  if (p.hue < 0 || p.hue > 360) throw new Error(`${who}: hue must be from 0 to 360`);
+  if (p.sat !== undefined && (typeof p.sat !== 'number' || p.sat < 0 || p.sat > 1)) throw new Error(`${who}: sat must be from 0 to 1`);
 }
 
 export function parseManifest(json: string): IconSetManifest {

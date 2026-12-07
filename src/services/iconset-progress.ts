@@ -104,7 +104,7 @@ export function renderProgress(s: IconSetState, today: string): string {
   const names = new Set([...s.episodes.filter((e) => e.kind === 'match').flatMap((e) => [e.left!, e.right!]), ...Object.keys(competitors)]);
   for (const name of [...names].sort((a, b) => a.localeCompare(b))) {
     const c = competitors[name];
-    const colours = c ? (c.palette ? c.palette.join(' ') : 'own colours') : '';
+    const colours = c ? (c.palette ? `hue ${c.palette.hue}, sat ${c.palette.sat ?? 0.5}` : 'own colours') : '';
     const eps = episodesOf(name, s, false).map(epNo).join(', ');
     out.push(`| ${name} | ${c ? c.sprite : 'not planned'} | ${colours} | ${tick(stillReady(name, s))} | ${eps} |`);
   }

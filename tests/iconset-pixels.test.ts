@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { readSprite, writePng, flip, recolour, darkShare, type Rgba } from '../src/services/iconset-pixels.js';
+import { readSprite, writePng, flip, recolour, hueRamp, darkShare, type Rgba } from '../src/services/iconset-pixels.js';
 
 type Px = [number, number, number, number];
 
@@ -20,10 +20,28 @@ const twoTone = (dark: [number, number, number], light: [number, number, number]
     [1, 0, [...light, 255]],
   ]);
 
-const PAL = ['#102030', '#a0b0c0', '#f0f0f0'];
+const PAL = { hue: 175, sat: 0.45 };
+
+// Hue, saturation and lightness of an RGB colour, for checking ramps.
+const hsl = ([r, g, b]: number[]) => {
+  const [R, G, B] = [r, g, b].map((v) => v / 255);
+  const M = Math.max(R, G, B), m = Math.min(R, G, B), d = M - m, l = (M + m) / 2;
+  if (!d) return [0, 0, l];
+  const h = M === R ? ((G - B) / d) % 6 : M === G ? (B - R) / d + 2 : (R - G) / d + 4;
+  return [(h * 60 + 360) % 360, d / (1 - Math.abs(2 * l - 1)), l];
+};
 
 describe('flip', () => {
   it('flips left to right', () => expect(pixel(flip(withPixel(0, 0, [255, 0, 0, 255])), 15, 0)).toEqual([255, 0, 0, 255]));
+});
+
+describe('hueRamp', () => {
+  const ramp = hueRamp(5, { hue: 120 });
+  it('turns the dark end toward blue', () => expect(hsl(ramp[0])[0]).toBeCloseTo(180, -1));
+  it('turns the light end toward yellow', () => expect(hsl(ramp[4])[0]).toBeCloseTo(60, -1));
+  it('runs lightness from 0.22 to 0.8', () => expect([hsl(ramp[0])[2], hsl(ramp[4])[2]].map((l) => +l.toFixed(2))).toEqual([0.22, 0.8]));
+  it('is most saturated in the middle, at the asked saturation', () => expect(hsl(ramp[2])[1]).toBeCloseTo(0.5, 1));
+  it('gives one colour the middle step', () => expect(hsl(hueRamp(1, { hue: 120 })[0])[2]).toBeCloseTo(0.51, 2));
 });
 
 describe('recolour', () => {
@@ -34,19 +52,20 @@ describe('recolour', () => {
   it('keeps near-black outline pixels as they are', () =>
     expect(pixel(recolour(withPixel(1, 1, [10, 10, 10, 255]), PAL), 1, 1)).toEqual([10, 10, 10, 255]));
 
-  it('maps the darkest body pixel to the first colour and the lightest to the last', () => {
-    const out = recolour(twoTone([80, 80, 80], [220, 220, 220]), PAL);
-    expect(pixel(out, 0, 0)).toEqual([0x10, 0x20, 0x30, 255]);
-    expect(pixel(out, 1, 0)).toEqual([0xf0, 0xf0, 0xf0, 255]);
+  it('gives each body colour the ramp step of its brightness rank', () => {
+    const out = recolour(withPixels([[0, 0, [200, 200, 200, 255]], [1, 0, [60, 60, 60, 255]], [2, 0, [120, 120, 120, 255]], [3, 0, [120, 120, 120, 255]]]), PAL);
+    const ramp = hueRamp(3, PAL);
+    expect([pixel(out, 1, 0), pixel(out, 2, 0), pixel(out, 0, 0)]).toEqual(ramp.map((c) => [...c, 255]));
+    expect(pixel(out, 3, 0)).toEqual(pixel(out, 2, 0));
   });
 
-  it('gives a flat sprite the middle colour', () => {
-    const flat = withPixels([
-      [0, 0, [120, 120, 120, 255]],
-      [5, 5, [120, 120, 120, 255]],
-    ]);
-    expect(pixel(recolour(flat, PAL), 5, 5)).toEqual([0xa0, 0xb0, 0xc0, 255]);
-    expect(pixel(recolour(flat, ['#000000', '#ffffff']), 0, 0)).toEqual([128, 128, 128, 255]);
+  it('gives a flat sprite the middle step', () =>
+    expect(pixel(recolour(withPixels([[0, 0, [120, 120, 120, 255]], [5, 5, [120, 120, 120, 255]]]), PAL), 5, 5)).toEqual([...hueRamp(1, PAL)[0], 255]));
+
+  it('gives two colours of the same brightness the same step', () => {
+    const out = recolour(withPixels([[0, 0, [255, 0, 0, 255]], [1, 0, [0, 76, 0, 255]], [2, 0, [200, 200, 200, 255]]]), PAL); // red and green both have brightness 54
+    expect(pixel(out, 0, 0)).toEqual(pixel(out, 1, 0));
+    expect(pixel(out, 0, 0)).toEqual([...hueRamp(2, PAL)[0], 255]);
   });
 });
 

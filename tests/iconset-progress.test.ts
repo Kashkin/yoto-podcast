@@ -24,10 +24,10 @@ const manifest = (): IconSetManifest => ({
     Muttaburrasaurus: { sprite: 'muttaburrasaurus', tier: 2 },
     Iguanodon: { sprite: 'iguanodon', tier: 2 },
     // More competitors than the tyrannosaurus sprite, but a lower tier
-    Hypsilophodon: { sprite: 'ornithopod', palette: ['#204020', '#80c080'], tier: 2 },
-    Leaellynasaura: { sprite: 'ornithopod', palette: ['#402020', '#c08080'], tier: 2 },
+    Hypsilophodon: { sprite: 'ornithopod', palette: { hue: 120 }, tier: 2 },
+    Leaellynasaura: { sprite: 'ornithopod', palette: { hue: 0 }, tier: 2 },
   },
-  teams: { palette: ['#7a4a00', '#fff2a8'], sprites: { Theropod: 'tyrannosaurus', Ornithopod: 'ornithopod' } },
+  teams: { palette: { hue: 45, sat: 0.75 }, sprites: { Theropod: 'tyrannosaurus', Ornithopod: 'ornithopod' } },
 });
 
 const stateWith = (m: IconSetManifest): IconSetState => ({
@@ -64,7 +64,7 @@ describe('renderProgress', () => {
   it('leaves "on card" empty without a GIF', () => expect(md).toContain('| 01 | T-Rex vs Velociraptor | ⬜ | ✅ | ⬜ |  |'));
   it('counts GIFs over match-ups and team episodes', () => expect(md).toContain('1 of 3 match-ups and team episodes have a GIF; 1 are on the card'));
   it('says it is generated', () => expect(md).toContain('iconset status'));
-  it('shows competitor colours', () => expect(md).toContain('| Hypsilophodon | ornithopod | #204020 #80c080 | ⬜ |  |'));
+  it('shows competitor colours', () => expect(md).toContain('| Hypsilophodon | ornithopod | hue 120, sat 0.5 | ⬜ |  |'));
   it('shows teams', () => expect(md).toContain('| Theropod | tyrannosaurus | ⬜ | 69 |'));
   it('marks an unplanned competitor', () => expect(renderProgress(stateWithout('Velociraptor'), '2026-12-07')).toContain('| Velociraptor | not planned |  | ⬜ | 01 |'));
   it('puts intros under Not covered', () => expect(md).toMatch(/## Not covered[\s\S]*Introducing/));

@@ -5,7 +5,7 @@ import { expandHome, loadConfig } from '../config.js';
 import { connect, type Paths } from './myo.js';
 import { gifName, listEpisodes, slug, type Episode } from '../services/iconset-episodes.js';
 import { loadManifest, type IconSetManifest } from '../services/iconset-manifest.js';
-import { darkShare, readSprite, recolour, writePng } from '../services/iconset-pixels.js';
+import { darkShare, readSprite, recolour, writePng, type Palette } from '../services/iconset-pixels.js';
 import { writeVersusGif } from '../services/iconset-gif.js';
 import { renderProgress } from '../services/iconset-progress.js';
 import { fileHash, loadUploads, recordUpload } from '../services/iconset-uploads.js';
@@ -16,7 +16,7 @@ import type { YotoCard } from '../types.js';
 type YotoService = ReturnType<typeof createYotoService>;
 export type IconSetYoto = Pick<YotoService, 'getCard' | 'uploadIcon' | 'saveIfUnchanged'>;
 
-type StillPlan = { name: string; out: string; sprite: string; palette?: string[] };
+type StillPlan = { name: string; out: string; sprite: string; palette?: Palette };
 type BuildPlan = { stills: StillPlan[]; gifs: { episode: Episode; out: string }[]; problems: string[] };
 
 const stillFile = (iconDir: string, name: string, team: boolean) => join(iconDir, 'stills', `${team ? 'team-' : ''}${slug(name)}.png`);

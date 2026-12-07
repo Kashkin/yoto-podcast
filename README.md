@@ -182,13 +182,13 @@ Icons/
   "sprites": { "longneck": "bases/longneck.png", "rex": "bases/rex.png" },
   "competitors": {
     "Rex": { "sprite": "rex", "tier": 1 },
-    "Longneck": { "sprite": "longneck", "palette": ["#1f4fa8", "#4f8fef", "#cfe3ff"], "tier": 2 }
+    "Longneck": { "sprite": "longneck", "palette": { "hue": 175, "sat": 0.45 }, "tier": 2 }
   },
-  "teams": { "palette": ["#7a4a00", "#e0a800", "#fff2a8"], "sprites": { "Big": "longneck", "Small": "rex" } }
+  "teams": { "palette": { "hue": 45, "sat": 0.75 }, "sprites": { "Big": "longneck", "Small": "rex" } }
 }
 ```
 
-Competitor names are written exactly as in the episode titles. Look-alike competitors can share a sprite and get their own `palette` (colours from dark to light): each pixel's brightness is mapped onto it, and near-black outline pixels stay as they are. Without a palette, a competitor keeps its sprite's colours. `tier` (1 = best known) orders the "Next up" list. Team episodes use the `teams` sprites, all in the team palette.
+Competitor names are written exactly as in the episode titles. Look-alike competitors can share a sprite and get their own `palette`: a `hue` (0–360) and a `sat` (0–1, default 0.5). The sprite's colours are sorted by brightness and swapped for the same number of steps along a ramp of that hue, which turns cooler in the shadows and warmer in the highlights, so the drawing stays exactly as drawn. Near-black outline pixels stay as they are. Without a palette, a competitor keeps its sprite's colours. `tier` (1 = best known) orders the "Next up" list. Team episodes use the `teams` sprites, all in the team palette.
 
 ```bash
 npx tsx src/cli.ts iconset crop sheet.png 2 4 "<podcast>/Icons/bases/longneck.png"   # tile row 2, column 4 of an 8x8 sheet

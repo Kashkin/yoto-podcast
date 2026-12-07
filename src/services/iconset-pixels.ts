@@ -29,35 +29,47 @@ export function flip(px: Rgba): Rgba {
   return out;
 }
 
-const hex = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+// A hue (0–360) and a saturation (0–1, default 0.5) that a ramp is built from.
+export type Palette = { hue: number; sat?: number };
 
-// Colour at t (0–1) along evenly spaced palette stops.
-function along(stops: number[][], t: number): number[] {
-  const pos = t * (stops.length - 1);
-  const i = Math.min(Math.floor(pos), stops.length - 2);
-  const f = pos - i;
-  return stops[i].map((a, k) => Math.round(a + (stops[i + 1][k] - a) * f));
+function hslToRgb(h: number, s: number, l: number): number[] {
+  h = (((h % 360) + 360) % 360) / 60;
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs((h % 2) - 1));
+  const m = l - c / 2;
+  const [r, g, b] = h < 1 ? [c, x, 0] : h < 2 ? [x, c, 0] : h < 3 ? [0, c, x] : h < 4 ? [0, x, c] : h < 5 ? [x, 0, c] : [c, 0, x];
+  return [r, g, b].map((v) => Math.round((v + m) * 255));
 }
 
-// Moves the sprite's body onto the palette by brightness, keeping its shading and outline.
-export function recolour(px: Rgba, palette: string[]): Rgba {
-  const stops = palette.map(hex);
+// n colours, dark to light. The hue turns up to 60° toward blue at the dark end and toward yellow at the light end,
+// and saturation drops by up to 35% at both ends (codixel's hueRamp). Lightness starts at 0.22 so it shows on black.
+export function hueRamp(n: number, p: Palette): number[][] {
+  const sat = p.sat ?? 0.5;
+  const toward = (h: number, target: number, amount: number) => {
+    const d = ((target - h + 540) % 360) - 180;
+    return h + Math.sign(d) * Math.min(Math.abs(d), amount);
+  };
+  return Array.from({ length: n }, (_, i) => {
+    const t = n > 1 ? i / (n - 1) : 0.5;
+    const e = Math.abs(2 * t - 1);
+    return hslToRgb(toward(p.hue, t < 0.5 ? 240 : 60, 60 * e), sat * (1 - 0.35 * e), 0.22 + 0.58 * t);
+  });
+}
+
+// Gives each body colour the ramp step of its brightness rank, so the drawing stays as drawn.
+// Colours of the same whole-number brightness share a step; outline and transparent pixels are left alone.
+export function recolour(px: Rgba, palette: Palette): Rgba {
   const out = Buffer.alloc(px.length);
-  const lumas: number[] = [];
-  for (let i = 0; i < px.length; i += 4) {
-    const l = luma(px[i], px[i + 1], px[i + 2]);
-    if (px[i + 3] >= 128 && l >= OUTLINE_LUMA) lumas.push(l);
-  }
-  const lo = Math.min(...lumas);
-  const hi = Math.max(...lumas);
+  const level = (i: number) => Math.round(luma(px[i], px[i + 1], px[i + 2]));
+  const body = (i: number) => px[i + 3] >= 128 && luma(px[i], px[i + 1], px[i + 2]) >= OUTLINE_LUMA;
+  const levels: number[] = [];
+  for (let i = 0; i < px.length; i += 4) if (body(i)) levels.push(level(i));
+  const ranks = [...new Set(levels)].sort((a, b) => a - b);
+  const ramp = hueRamp(ranks.length, palette);
   for (let i = 0; i < px.length; i += 4) {
     if (px[i + 3] < 128) continue; // stays (0,0,0,0)
-    const l = luma(px[i], px[i + 1], px[i + 2]);
-    if (l < OUTLINE_LUMA) {
-      px.copy(out, i, i, i + 4);
-      continue;
-    }
-    out.set([...along(stops, hi === lo ? 0.5 : (l - lo) / (hi - lo)), 255], i);
+    if (!body(i)) px.copy(out, i, i, i + 4);
+    else out.set([...ramp[ranks.indexOf(level(i))], 255], i);
   }
   return out;
 }

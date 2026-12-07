@@ -12,31 +12,36 @@ const EXAMPLE = JSON.stringify({
   competitors: {
     Muttaburrasaurus: { sprite: 'muttaburrasaurus', tier: 2 },
     Iguanodon: { sprite: 'iguanodon', tier: 2 },
-    Patagotitan: { sprite: 'sauropod', palette: ['#1f4fa8', '#4f8fef', '#cfe3ff'], tier: 2 },
+    Patagotitan: { sprite: 'sauropod', palette: { hue: 220, sat: 0.45 }, tier: 2 },
   },
   teams: {
-    palette: ['#7a4a00', '#e0a800', '#fff2a8'],
+    palette: { hue: 45, sat: 0.75 },
     sprites: { Sauropod: 'sauropod' },
   },
 });
 
-const withPalette = (palette: string[]) =>
+const withPalette = (palette: unknown) =>
   JSON.stringify({ sprites: { s: 'bases/s.png' }, competitors: { Rex: { sprite: 's', palette } } });
 
 const withTeam = (team: string, sprite: string) =>
-  JSON.stringify({ sprites: { s: 'bases/s.png' }, competitors: {}, teams: { palette: ['#000000', '#ffffff'], sprites: { [team]: sprite } } });
+  JSON.stringify({ sprites: { s: 'bases/s.png' }, competitors: {}, teams: { palette: { hue: 45 }, sprites: { [team]: sprite } } });
 
 describe('parseManifest', () => {
-  it('reads the design example', () => expect(parseManifest(EXAMPLE).competitors.Patagotitan.palette).toHaveLength(3));
+  it('reads the design example', () => expect(parseManifest(EXAMPLE).competitors.Patagotitan.palette).toEqual({ hue: 220, sat: 0.45 }));
+
+  it('accepts a palette without a saturation', () => expect(parseManifest(withPalette({ hue: 10 })).competitors.Rex.palette).toEqual({ hue: 10 }));
 
   it('rejects a competitor whose sprite is not in sprites', () =>
     expect(() => parseManifest(JSON.stringify({ sprites: {}, competitors: { Rex: { sprite: 'tyrannosaurus' } } }))).toThrow(
       'Rex uses sprite "tyrannosaurus", which isn\'t in "sprites"'
     ));
 
-  it('rejects a bad colour', () => expect(() => parseManifest(withPalette(['#12345', '#ffffff']))).toThrow('#12345'));
+  it('refuses an old colour list and says what to write instead', () =>
+    expect(() => parseManifest(withPalette(['#102030', '#ffffff']))).toThrow('Rex: palette is now { "hue": 0–360, "sat": 0–1 }'));
 
-  it('rejects a one-colour palette', () => expect(() => parseManifest(withPalette(['#ffffff']))).toThrow('at least 2 colours'));
+  it('refuses a hue outside 0 to 360', () => expect(() => parseManifest(withPalette({ hue: 400 }))).toThrow('Rex: hue'));
+
+  it('refuses a saturation outside 0 to 1', () => expect(() => parseManifest(withPalette({ hue: 10, sat: 2 }))).toThrow('Rex: sat'));
 
   it('rejects a team sprite that is not in sprites', () => expect(() => parseManifest(withTeam('Theropod', 'nope'))).toThrow('Team Theropod'));
 
